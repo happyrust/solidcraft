@@ -2050,7 +2050,7 @@ dependencies = [
 
 [[package]]
 name = "e3d-io"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "e3d-attlib",
  "encoding_rs",
