@@ -8,7 +8,9 @@ publish = false
 default-run = "solidcraft"
 
 [features]
-default = ["raytrace-cpu", "bundled-render-library", "profile", "usage-stats"]
+default = ["raytrace-cpu", "bundled-render-library", "profile", "usage-stats", "e3d"]
+# Native read-only AVEVA E3D database browser and dual-mode geometry bridge.
+e3d = ["dep:e3d-attlib", "dep:e3d-io", "dep:e3d-model", "dep:glam"]
 # Anonymous usage statistics (docs/privacy.md). A build without it (`--no-default-features`, or
 # leaving it out) has no counting, no notice, no network code for them and no endpoint.
 usage-stats = ["solidcraft-ui-egui/usage-stats"]
@@ -86,6 +88,12 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 # Opening a design while SolidCraft runs hands it to that window (src/single_instance.rs): a Unix
 # domain socket on Linux and macOS, a named pipe on Windows, both local to the user.
 interprocess = "2.4"
+
+# Native E3D model browser and dual-mode (Manifold + Solidcore B-rep) geometry source.
+e3d-attlib = { path = "../../../e3d-attlib", optional = true }
+e3d-io = { path = "../../../e3d-io", optional = true }
+e3d-model = { path = "../../../e3d-model", features = ["solidcore"], optional = true }
+glam = { version = "0.33", optional = true }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 quick-xml = { workspace = true }

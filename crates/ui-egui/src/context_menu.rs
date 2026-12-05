@@ -178,6 +178,10 @@ pub enum Target {
         sketch: u64,
         group: String,
     },
+    /// An E3D hierarchy node in the E3D Browser panel.
+    E3dNode {
+        refno: u64,
+    },
 }
 
 /// A command entry: label, icon, shortcut and enablement come from the registry.
@@ -755,6 +759,7 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::PartsLibrarySort => crate::parts_library::sort_items(app),
         Target::HistoryFolder => crate::timeline::history_folder_items(app),
         Target::Timeline { feature } => crate::timeline::feature_items(app, *feature),
+        Target::E3dNode { refno } => e3d_node_items(app, *refno),
         Target::Workspace => {
             let rendering = crate::render_workspace::active(app);
             let drawing = crate::drawing_workspace::active(app) || crate::workspace::sheet_scope(app);
@@ -2612,6 +2617,28 @@ fn insert_design_items(app: &SolveApp) -> Vec<Item> {
     v
 }
 
+fn e3d_node_items(app: &SolveApp, raw_refno: u64) -> Vec<Item> {
+    let refno = crate::e3d_bridge::E3dRefNo(raw_refno);
+    let loaded = app.e3d.scene.is_loaded(refno) || app.e3d.tree.cached_subtree(refno).into_iter().any(|r| app.e3d.scene.is_loaded(r));
+    let has_bbox = crate::e3d_browser::can_focus_node(app, refno);
+    let params = json!({ "refno": raw_refno });
+    let mut v = vec![
+        act(
+            "ui.e3dLoad",
+            if loaded { tr!(app, "e3d.reload_btn") } else { tr!(app, "e3d.load_btn") },
+            if loaded { "reload" } else { "import" },
+        )
+        .with(params.clone()),
+    ];
+    if loaded {
+        v.push(act("ui.e3dUnload", tr!(app, "e3d.unload_btn"), "delete").with(params.clone()));
+    }
+    v.push(act("ui.e3dFocus", tr!(app, "e3d.focus_btn"), "fit").on(has_bbox).with(params.clone()));
+    v.push(Item::sep());
+    v.push(act("ui.e3dCopyRefno", tr!(app, "e3d.copy_refno"), "copy").with(params));
+    v
+}
+
 // ---------------------------------------------------------------------------------------------
 // Running an item
 // ---------------------------------------------------------------------------------------------
@@ -3128,6 +3155,29 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             // Picked here, an order sets what the Parts Library's Sort by menu sets.
             if let Some(sort) = p.get("sort").and_then(Value::as_str).and_then(crate::prefs::LibrarySort::from_id) {
                 app.preferences.library_sort = sort;
+            }
+        }
+        "ui.e3dLoad" => {
+            if let Some(raw) = p.get("refno").and_then(Value::as_u64) {
+                app.e3d.request_load(crate::e3d_bridge::E3dRefNo(raw));
+            }
+        }
+        "ui.e3dUnload" => {
+            if let Some(raw) = p.get("refno").and_then(Value::as_u64) {
+                crate::e3d_browser::unload_node(app, crate::e3d_bridge::E3dRefNo(raw));
+            }
+        }
+        "ui.e3dFocus" => {
+            if let Some(raw) = p.get("refno").and_then(Value::as_u64) {
+                crate::e3d_browser::focus_node(app, crate::e3d_bridge::E3dRefNo(raw));
+            }
+        }
+        "ui.e3dCopyRefno" => {
+            if let Some(raw) = p.get("refno").and_then(Value::as_u64) {
+                let r = crate::e3d_bridge::E3dRefNo(raw);
+                let text = r.format_slash();
+                crate::edit_clipboard::leave_text(app, text.clone());
+                app.set_status(tr!(app, "e3d.copied_refno", refno = &text), false);
             }
         }
         "ui.historyPlayButton" => {
@@ -4033,6 +4083,9 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
         Target::SavedSection { name } => doc.saved_sections.iter().any(|s| s.name == *name),
         Target::FrameTubes => matches!(app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::Frame(m)) if !m.picked_tubes.is_empty()),
         Target::LoftOutline => crate::loft_handles::menu_valid(app),
+        Target::E3dNode { refno } => {
+            app.e3d.is_available() && app.e3d.tree.nodes.contains_key(&crate::e3d_bridge::E3dRefNo(*refno))
+        }
     };
     if found {
         return Ok(());

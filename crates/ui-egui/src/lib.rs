@@ -112,6 +112,8 @@ mod dock_dialog_ui_tests;
 pub mod documents;
 pub mod drag_extrude;
 pub mod drag_snap;
+pub mod e3d_bridge;
+pub mod e3d_browser;
 pub mod easyprint_ui;
 pub mod edit_clipboard;
 pub mod edit_in_place;
@@ -544,6 +546,7 @@ pub struct UiState {
     #[serde(skip)]
     pub ribbon_context: Option<String>,
     pub show_browser: bool,
+    pub show_e3d_browser: bool,
     pub show_timeline: bool,
     pub show_grid: bool,
     pub show_navigation_bar: bool,
@@ -610,6 +613,7 @@ impl Default for UiState {
             spline_degree: "3".into(),
             spline_degree_last: 3,
             show_browser: true,
+            show_e3d_browser: true,
             show_timeline: true,
             show_grid: true,
             show_navigation_bar: true,
@@ -661,6 +665,8 @@ pub struct Services {
     /// Hand a design's bytes to the user as a downloaded file (name, bytes); the browser build's
     /// File > Download design. None: the host saves real files, so there is nothing to offer.
     pub download_design: Option<Box<dyn Fn(&str, &[u8]) -> Result<(), String>>>,
+    /// Optional host bridge for the on-demand E3D hierarchy browser; None disables the panel.
+    pub e3d_bridge: Option<Box<dyn e3d_bridge::E3dBrowserBridge>>,
     /// Upload a model to EasyPrint (Printables' slicer in the browser) and answer with the address
     /// to open (`easyprint_ui`); None: this host can't, and the menu doesn't offer it.
     pub easyprint_upload: Option<easyprint_ui::Upload>,
@@ -918,6 +924,8 @@ pub struct SolveApp {
     pub(crate) slicer_wait: Option<dialogs_save_mesh::SlicerWait>,
     /// Open with EasyPrint: the upload in flight and the question before the first one.
     pub(crate) easyprint: easyprint_ui::State,
+    /// On-demand E3D hierarchy browser state and optional host bridge.
+    pub e3d: e3d_browser::State,
     /// Install plugin…: the plugin waiting for the user's answer.
     pub(crate) plugin_install: plugin_install::State,
     /// Plugin updates found at start, and the one being downloaded or reviewed.
@@ -1350,7 +1358,7 @@ impl SolveApp {
         theme::publish_tab(&self.ui.tab, self.session.active_sketch.is_some(), self.tool.is_some() || self.dialog.is_some(), ctx);
     }
 
-    pub fn new(mut session: Session, services: Services) -> Self {
+    pub fn new(mut session: Session, mut services: Services) -> Self {
         session.model_focus = true;
         // The app's catalogs, once per process; later calls find them installed.
         i18n::install();
@@ -1374,6 +1382,7 @@ impl SolveApp {
         #[cfg(not(target_arch = "wasm32"))]
         solidcraft_engine::slicer_files::clean_old();
         let tree = browser::TreeState::for_session(session.uid);
+        let e3d = e3d_browser::State::new(services.e3d_bridge.take());
         let mut app = SolveApp {
             panel_runtime: None,
             panel_content_frame: None,
@@ -1412,6 +1421,7 @@ impl SolveApp {
             file_picker: None,
             slicer_wait: None,
             easyprint: Default::default(),
+            e3d,
             plugin_install: Default::default(),
             plugin_updates: Default::default(),
             workshop: Default::default(),
@@ -5341,6 +5351,7 @@ impl SolveApp {
         forms_prototype::background_tick(self, ctx);
         dialogs_save_mesh::tick_wait(self, ctx);
         easyprint_ui::tick(self, ctx);
+        e3d_browser::tick(self, ctx);
         render_workspace::sync_backend(self);
         render_workspace::tick(self, ctx);
         parts_library::tick(self, ctx);

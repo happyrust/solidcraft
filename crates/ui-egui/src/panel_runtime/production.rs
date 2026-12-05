@@ -35,6 +35,7 @@ enum Product {
     DrawingInspector,
     Timeline2d,
     PartsLibrary,
+    E3dBrowser,
 }
 impl Product {
     const ALL: &[Self] = &[
@@ -51,6 +52,7 @@ impl Product {
         Self::DrawingInspector,
         Self::Timeline2d,
         Self::PartsLibrary,
+        Self::E3dBrowser,
     ];
     const NEW_RENDER: [Self; 3] = [Self::RenderLibrary, Self::RenderInspector, Self::RenderShots];
 
@@ -74,6 +76,7 @@ impl Product {
             Self::DrawingInspector => 10,
             Self::Timeline2d => 11,
             Self::PartsLibrary => 12,
+            Self::E3dBrowser => 13,
         }
     }
     fn visible(self, app: &crate::SolveApp) -> bool {
@@ -91,6 +94,7 @@ impl Product {
             Self::DrawingSheets => crate::drawing_workspace::sheets_visible(app),
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => app.preferences.library_open,
+            Self::E3dBrowser => app.ui.show_e3d_browser,
         }
     }
     fn set_visible(self, app: &mut crate::SolveApp, open: bool) {
@@ -110,6 +114,7 @@ impl Product {
             Self::DrawingInspector => {}
             Self::Bom if !open => app.bom = None,
             Self::PartsLibrary => app.preferences.library_open = open,
+            Self::E3dBrowser => app.ui.show_e3d_browser = open,
             Self::Bom | Self::SketchOptions => {}
         }
     }
@@ -129,6 +134,7 @@ impl Product {
             Self::DrawingInspector => "drawing-inspector",
             Self::Timeline2d => "timeline-2d",
             Self::PartsLibrary => "parts-library",
+            Self::E3dBrowser => "e3d-browser",
         }
     }
     fn kind(self) -> &'static str {
@@ -146,6 +152,7 @@ impl Product {
             Self::DrawingInspector => "solidcraft.drawing_inspector",
             Self::Timeline2d => "solidcraft.timeline_2d",
             Self::PartsLibrary => "solidcraft.parts_library",
+            Self::E3dBrowser => "solidcraft.e3d_browser",
         }
     }
     fn title_key(self) -> &'static str {
@@ -162,6 +169,7 @@ impl Product {
             Self::DrawingSheets => "ui.drawing_sheets.title",
             Self::DrawingInspector => "ui.drawing_sheets.settings",
             Self::PartsLibrary => "parts_library.title",
+            Self::E3dBrowser => "e3d.panel_title",
         }
     }
     fn icon(self) -> &'static str {
@@ -171,6 +179,7 @@ impl Product {
             Self::DrawingSheets => "ws_drawing",
             Self::DrawingInspector => "settings",
             Self::PartsLibrary => "folder",
+            Self::E3dBrowser => "component",
             _ => "list",
         }
     }
@@ -198,6 +207,7 @@ impl Product {
             }
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => !render && !crate::render_ui::focused(app),
+            Self::E3dBrowser => app.e3d.is_available() && !render && !crate::render_ui::focused(app),
         }
     }
     fn default_zone(self, placement: &crate::prefs::Prefs) -> Zone {
@@ -217,6 +227,7 @@ impl Product {
         match self {
             Self::History if stack_history => Self::Browser,
             Self::DrawingSheets => Self::Browser,
+            Self::E3dBrowser => Self::Browser,
             Self::RenderLibrary => Self::RenderBrowser,
             _ => self,
         }
@@ -264,6 +275,10 @@ impl Product {
                 ("sort", "parts_library.sort", "sort_by"),
                 ("choose-folder", "parts_library.choose_another", "folder"),
                 ("design-folder", "parts_library.design_folder", "open"),
+            ],
+            Self::E3dBrowser => vec![
+                ("refresh", "e3d.action_refresh", "refresh"),
+                ("settings", "e3d.config_toggle", "settings"),
             ],
             Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
         };
@@ -425,6 +440,21 @@ impl Product {
                             disabled_reason: (!enabled).then(|| tr!("parts_library.design_folder").into()),
                             pressed: None,
                         }
+                    })
+                    .collect()
+            }
+            Self::E3dBrowser => {
+                if !app.e3d.status.summary.is_empty() {
+                    presentation.status = Some(app.e3d.status.summary.clone());
+                }
+                self.header_actions()
+                    .into_iter()
+                    .map(|action| RuntimeAction {
+                        pressed: (action.id.0 == "settings").then_some(app.e3d.config_open),
+                        id: action.id,
+                        label: solidcraft_ui_text::tr_by_id(&action.label_key).into(),
+                        enabled: true,
+                        disabled_reason: None,
                     })
                     .collect()
             }
@@ -745,6 +775,7 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
             }
             Product::Browser => crate::browser::menu_action(app, &action.action.0).map_err(|reason| error(Rule::Availability, reason))?,
             Product::PartsLibrary => crate::parts_library::header_action(app, &action.action.0),
+            Product::E3dBrowser => app.e3d.header_action(&action.action.0),
             Product::RenderShots | Product::SketchOptions | Product::Bom | Product::DrawingInspector => {}
         }
     }
@@ -999,7 +1030,10 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         let instance = layout.instance(&id).ok();
         if instance.is_none()
             && (Product::NEW_RENDER.contains(&product)
-                || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary))
+                || matches!(
+                    product,
+                    Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary | Product::E3dBrowser
+                ))
             && visible
             && product.available(app)
             && adding.is_none()
@@ -1383,6 +1417,7 @@ fn registry() -> PanelResult<PanelRegistry> {
                     Product::SketchOptions => 150.0,
                     Product::RenderInspector => 160.0,
                     Product::Assistant => 120.0,
+                    Product::E3dBrowser => 200.0,
                     Product::RenderShots => bottom_height,
                     Product::Timeline2d => MIN_DOCK_HEIGHT + chrome_2d,
                     _ => tokens.control_height,
@@ -1447,10 +1482,11 @@ fn default_layout(
             match product {
                 Product::Browser | Product::History => true,
                 Product::Bom => false,
+                Product::E3dBrowser => app.e3d.is_available() && product.visible(app),
                 _ => product.visible(app),
             }
         } else {
-            product != Product::Bom && product.visible(app)
+            product != Product::Bom && product.visible(app) && (product != Product::E3dBrowser || app.e3d.is_available())
         };
         let kind = PanelKind::new(product.kind())?;
         let spec = registry.get(&kind)?;
@@ -1955,6 +1991,7 @@ impl FramePanelContent for ProductionFrame<'_> {
             Product::SketchOptions => crate::sketch_palette::shared_body(self.app, ui),
             Product::Bom => crate::bom_panel::shared_content(self.app, ui),
             Product::PartsLibrary => crate::parts_library::shared_content(self.app, ui),
+            Product::E3dBrowser => crate::e3d_browser::shared_content(self.app, ui),
             Product::RenderLibrary => crate::render_workspace::library::shared_library(self.app, ui),
             Product::RenderInspector => crate::render_workspace::inspector_panel::shared_body(self.app, ui),
             Product::RenderShots => crate::render_workspace::shots::shared_shots(self.app, ui, context.flow, slot == ContentSlot::Inline),

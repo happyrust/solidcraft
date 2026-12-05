@@ -34,6 +34,8 @@ mod desktop_theme;
 mod desktop_transparency;
 mod device_lost;
 mod device_recovery;
+#[cfg(feature = "e3d")]
+mod e3d;
 mod gpu_probe;
 #[cfg(target_os = "windows")]
 mod native_crash;
@@ -1319,6 +1321,13 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
         open_path: Some(Box::new(open_with::open_with_default_app)),
         open_bytes: None,
         workshop_get: Some(std::sync::Arc::new(workshop_get)),
+        #[cfg(feature = "e3d")]
+        e3d_bridge: Some(Box::new(e3d::NativeE3dBridge::new(
+            settings_dir().ok().flatten(),
+            Some(cc.egui_ctx.clone()),
+        ))),
+        #[cfg(not(feature = "e3d"))]
+        e3d_bridge: None,
     }
 }
 
